@@ -54,34 +54,36 @@ export async function loadChatList(access: OrgAccess): Promise<{
     return { items: [], inboxCount: people, rooms: [] }
   }
   const roomIds = rooms.map((room) => room.id)
-  const [readsRes, roomAgentsRes, messagesRes, approvalsRes, requestsRes] = await Promise.all([
-    supabase
-      .from("room_reads")
-      .select("room_id, last_read_at, pinned, muted_until, archived")
-      .eq("user_id", access.user.id)
-      .in("room_id", roomIds),
-    supabase
-      .from("room_agents")
-      .select("room_id, agents!inner(id, handle, display_name, capabilities)")
-      .in("room_id", roomIds),
-    supabase
-      .from("messages")
-      .select("room_id, content, sender_type, sender_id, created_at, mentions")
-      .in("room_id", roomIds)
-      .order("created_at", { ascending: false })
-      .limit(500),
-    supabase
-      .from("tool_calls")
-      .select("id", { count: "exact", head: true })
-      .in("room_id", roomIds)
-      .eq("status", "pending_approval"),
-    supabase
-      .from("tasks")
-      .select("id, fold_key, expires_at")
-      .in("room_id", roomIds)
-      .eq("kind", "request")
-      .eq("status", "open"),
-  ])
+  const [readsRes, roomAgentsRes, messagesRes, previewsRes, approvalsRes, requestsRes] =
+    await Promise.all([
+      supabase
+        .from("room_reads")
+        .select("room_id, last_read_at, pinned, muted_until, archived")
+        .eq("user_id", access.user.id)
+        .in("room_id", roomIds),
+      supabase
+        .from("room_agents")
+        .select("room_id, agents!inner(id, handle, display_name, capabilities)")
+        .in("room_id", roomIds),
+      supabase
+        .from("messages")
+        .select("room_id, sender_type, sender_id, created_at, mentions")
+        .in("room_id", roomIds)
+        .order("created_at", { ascending: false })
+        .limit(500),
+      supabase.rpc("room_latest_previews", { p_room_ids: roomIds, p_top_level_only: false }),
+      supabase
+        .from("tool_calls")
+        .select("id", { count: "exact", head: true })
+        .in("room_id", roomIds)
+        .eq("status", "pending_approval"),
+      supabase
+        .from("tasks")
+        .select("id, fold_key, expires_at")
+        .in("room_id", roomIds)
+        .eq("kind", "request")
+        .eq("status", "open"),
+    ])
 
   const reads = new Map(
     (
@@ -115,21 +117,63 @@ export async function loadChatList(access: OrgAccess): Promise<{
 
   const messages = (messagesRes.data ?? []) as {
     room_id: string
-    content: string
     sender_type: "human" | "agent" | "system"
     sender_id: string | null
     created_at: string
     mentions: string[] | null
   }[]
 
+  const latestByRoom = new Map<
+    string,
+    {
+      content: string
+      sender_type: "human" | "agent" | "system"
+      sender_id: string | null
+      created_at: string
+    }
+  >()
+  if (!previewsRes.error && Array.isArray(previewsRes.data)) {
+    for (const row of previewsRes.data as {
+      room_id: string
+      content_preview: string
+      sender_type: "human" | "agent" | "system"
+      sender_id: string | null
+      created_at: string
+    }[]) {
+      latestByRoom.set(row.room_id, {
+        content: row.content_preview ?? "",
+        sender_type: row.sender_type,
+        sender_id: row.sender_id,
+        created_at: row.created_at,
+      })
+    }
+  } else {
+    const { data: fallbackRows } = await supabase
+      .from("messages")
+      .select("room_id, content, sender_type, sender_id, created_at")
+      .in("room_id", roomIds)
+      .order("created_at", { ascending: false })
+      .limit(60)
+    for (const row of (fallbackRows ?? []) as {
+      room_id: string
+      content: string
+      sender_type: "human" | "agent" | "system"
+      sender_id: string | null
+      created_at: string
+    }[]) {
+      if (!latestByRoom.has(row.room_id)) latestByRoom.set(row.room_id, row)
+    }
+  }
+
+  const previewRows = [...latestByRoom.values()]
   const agentSenderIds = [
     ...new Set(
-      messages.filter((m) => m.sender_type === "agent" && m.sender_id).map((m) => m.sender_id!),
+      previewRows.filter((m) => m.sender_type === "agent" && m.sender_id).map((m) => m.sender_id!),
     ),
   ]
   const humanSenderIds = [
     ...new Set(
-      messages
+      previewRows
         .filter((m) => m.sender_type === "human" && m.sender_id && m.sender_id !== access.user.id)
         .map((m) => m.sender_id!),
     ),
@@ -168,7 +212,7 @@ export async function loadChatList(access: OrgAccess): Promise<{
       if ((message.mentions ?? []).includes(ownHandle) && message.sender_id !== access.user.id)
         mentions++
     }
-    const last = roomMessages[0]
+    const last = latestByRoom.get(room.id)
     let lastSender: string | null = null
     if (last) {
       if (last.sender_type === "system") lastSender = "system"

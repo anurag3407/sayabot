@@ -146,7 +146,7 @@ Defined at `packages/db/src/schema/memory.ts:162` (created `packages/db/sql/0017
 
 Indexes: `vector_providers_org_idx` on `(org_id)` and `vector_providers_active_idx` on `(org_id, kind, is_active)` (`memory.ts:183-186`) — the latter is the "find the active embedding provider" lookup.
 
-**RLS** (`0017_vector_providers.sql:53-57`): `revoke all` on the table from `anon`/`authenticated`/`public`; `grant all` to `service_role`; clients read the sanitized `vector_providers_public` **view** (which exposes `id`, `org_id`, `owner_user_id`, `kind`, `provider`, `label`, `endpoint_url`, `last4`, `config`, `is_active`, timestamps — no ciphertext) filtered by `is_org_member(org_id)` (`0017_vector_providers.sql:33-48`).
+**RLS** (`0017_vector_providers.sql:53-57`, `0044_supabase_security_advisor.sql`): `revoke all` on the table from `anon`/`authenticated`/`public`, `grant all` to `service_role`, column-level `SELECT` on non-secret columns only (`id`, `org_id`, `owner_user_id`, `kind`, `provider`, `label`, `endpoint_url`, `last4`, `config`, `is_active`, `created_at`, `updated_at` — excluding `ciphertext`/`iv`/`tag`) to `authenticated` with an `is_org_member(org_id)` `SELECT` policy, and `vector_providers_public` set to `security_invoker = true`.
 
 **Used by**: the memory service selecting the active provider (`apps/orchestrator/src/memory/service.ts`) and the embeddings module that embeds/backs fills memories (`apps/orchestrator/src/memory/modules/embeddings.ts`).
 

@@ -1,6 +1,6 @@
 # Sayabot Desktop — The Host Service
 
-Once someone is signed in, the Mac app becomes a **Sayabot host**: it registers once with the server (earning its own `hostId`/`hostToken` pair), heartbeats every 2.5 seconds, picks up remote-desktop requests, and hands queued work to the local runner, vault and MCP executors. `DesktopHost` is the single authenticated HTTP client for the computer — everything else in the app calls through its `get`/`post`.
+Once someone is signed in, the Mac app becomes a **Sayabot host**: it registers once with the server (earning its own `hostId`/`hostToken` pair), heartbeats every 10 seconds, picks up remote-desktop requests, and hands queued work to the local runner, vault and MCP executors. `DesktopHost` is the single authenticated HTTP client for the computer — everything else in the app calls through its `get`/`post`.
 
 Source files: `apps/desktop/src/host.ts`, `src/host-auth.ts` (registration ownership), `src/renderer/remote-host.html` + `src/remote-preload.ts` (capture window)
 
@@ -24,7 +24,7 @@ Heartbeats land on the account that **registered** the computer, so a stale regi
 
 ## 💓 Heartbeat (`heartbeat`, `src/host.ts`)
 
-`HEARTBEAT_MS` is **2,500 ms**; a `beating` guard prevents overlap. Each beat is `POST /api/desktop/heartbeat` with:
+`HEARTBEAT_MS` is **10,000 ms**; a `beating` guard prevents overlap. Each beat is `POST /api/desktop/heartbeat` with:
 
 - **`permissions`** — `permissionState()` (`src/host.ts`): macOS screen-recording status and accessibility (`isTrustedAccessibilityClient`). On Windows, screen is `granted` unless `getMediaAccessStatus("screen")` is `denied` or `restricted`, and accessibility is `granted` (injection uses the interactive session). Other platforms stay `"unknown"`.
 - **`localAgents`** — re-scanned at most every **60 s** via the injected `detectLocalAgents` (see [local-agents-and-injector.md](./local-agents-and-injector.md)); the server keeps the last list in between.
@@ -47,7 +47,7 @@ The reply (`HeartbeatReply`, `src/host.ts:49-55`) carries everything the compute
 One beat, end to end:
 
 ```
-every 2,500 ms (skipped if the previous beat is still in flight)
+every 10,000 ms (skipped if the previous beat is still in flight)
 ├─ scan agents?        (> 60 s since last)  → deps.detectLocalAgents() in the background → localAgents on a later beat
 ├─ measure storage?    (> 10 min since last) → measureLocalStorage() in the background → storage on a later beat
 ├─ POST /api/desktop/heartbeat { permissions, localAgents?, storage? }  (aborts after 12 s)
@@ -115,7 +115,7 @@ Two hooks implement [workspace cloud handoff](./usage-and-cloud-handoff.md):
 
 | Capability                     | Mechanism                                | Server route                                                                          |
 | :----------------------------- | :--------------------------------------- | :------------------------------------------------------------------------------------ |
-| Presence, settings, job counts | heartbeat every 2.5 s                    | `POST /api/desktop/heartbeat`                                                         |
+| Presence, settings, job counts | heartbeat every 10 s                     | `POST /api/desktop/heartbeat`                                                         |
 | One-time registration          | user bearer token → host token           | `POST /api/desktop/register`                                                          |
 | Screen share + control         | WebRTC answer/deny/end + input injection | `POST /api/desktop/sessions/[id]`                                                     |
 | Local agent jobs               | claimed by the runner                    | `POST /api/desktop/jobs/claim`, `/api/desktop/jobs/[id]`, `/events`, `/approvals`     |

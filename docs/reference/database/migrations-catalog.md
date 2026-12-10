@@ -299,6 +299,16 @@ Creates `agent_reads` (PK `(agent_id, room_id)`, `last_read_at`, `updated_at`) w
 
 - `alter table public.local_runner_jobs add column if not exists system_prompt text`. The orchestrator fills it (and leaves the system prompt out of `prompt`) when `macAppSplitsSystemPrompt(app, host.app_version)` is true: an ACP app on Sayabot for Mac 1.0.32+. `/api/desktop/jobs/claim` returns it as `job.system`. Idempotent; no backfill (null = in `prompt`).
 
+### `0044_supabase_security_advisor.sql` — Supabase Security Advisor hardening
+
+- Enables RLS on `public.__sayabot_migrations`, revokes all access from `anon`, `authenticated`, and `public`, and grants all privileges to `service_role` (matching `packages/db/src/migrate.ts`).
+- Sets `security_invoker = true` on `provider_keys_public`, `org_tool_configs_public`, `vector_providers_public`, and `workspace_connectors_public`, paired with column-level `SELECT` grants on non-secret columns only (`ciphertext`/`iv`/`tag`/`config_enc` remain unreachable to `anon`/`authenticated`) and org-scoped `SELECT` RLS policies (`is_org_member(org_id)` / `is_org_admin(org_id)`).
+- Pins `set search_path = public` on `public.notify_vault_changed()`.
+
+### `0045_egress_reduction.sql` — lightweight room preview RPC
+
+- `public.room_latest_previews(p_room_ids uuid[], p_top_level_only boolean default false)` — `STABLE SECURITY INVOKER` SQL function (`set search_path = public`) returning at most one row per room via `DISTINCT ON (room_id)` with only a 200-char whitespace-collapsed `content_preview` and `agent_name`, avoiding full `messages.content` / `metadata` scans in `loadChatList` and `/api/mobile/home`. Execute granted to `authenticated` and `service_role`.
+
 ---
 
 ## Dependency and ordering summary

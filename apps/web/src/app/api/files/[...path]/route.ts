@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
  * Serves a chat attachment: only to people who can read its room (session cookie on the web,
- * bearer token on the phone), through a one-minute signed link.
+ * bearer token on the phone), through a one-hour signed link cached by the browser.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params
@@ -23,10 +23,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
   if (!room) return NextResponse.json({ error: "not found" }, { status: 404 })
   const { data, error } = await createAdminClient()
     .storage.from("attachments")
-    .createSignedUrl(path.join("/"), 60)
+    .createSignedUrl(path.join("/"), 3_600)
   if (error || !data?.signedUrl) return NextResponse.json({ error: "not found" }, { status: 404 })
   return NextResponse.redirect(data.signedUrl, {
     status: 302,
-    headers: { "cache-control": "private, max-age=30" },
+    headers: { "cache-control": "private, max-age=1800" },
   })
 }

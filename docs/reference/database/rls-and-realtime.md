@@ -38,13 +38,14 @@ The `SECURITY DEFINER` marking matters: the helpers run as the function owner, s
 - **Tools**: `mcp_servers_select` (org member), `tool_calls_select` (`can_read_room`).
 - **Ops**: `webhook_deliveries_select` and `audit_logs_select` (org **admin** only), `usage_events_select` (member), `model_pricing_select` (`using (true)` — public rate card).
 
-### The ciphertext pattern: no policies at all
+### The ciphertext pattern: column-locked or service-role only
 
-Three tables get RLS enabled with **zero policies**, so even `authenticated` reads nothing; only the service role bypasses RLS:
+Secret-bearing tables lock ciphertext columns away from `anon` and `authenticated` while still letting `service_role` bypass RLS:
 
-- `provider_keys`, `agent_api_keys`, `org_tool_configs` — plus `revoke all ... from anon, authenticated` and `from public` (`0002_rls.sql:213-238`). The comment says it directly: "ciphertext is only reachable through the service role."
+- `agent_api_keys` has RLS enabled with **zero policies** and `revoke all ... from anon, authenticated, public` (`0002_rls.sql:213-238`).
+- `provider_keys`, `org_tool_configs` (`0002_rls.sql`), `vector_providers` (`0017`), and `workspace_connectors` (`0018`) keep `revoke all ... from anon, authenticated, public`, and `0044_supabase_security_advisor.sql` grants column-level `SELECT` **only on non-secret columns** to `authenticated` alongside org-scoped `SELECT` RLS policies (`is_org_member` / `is_org_admin`). Their sanitized `*_public` views run with `security_invoker = true`, so ciphertext/encrypted config columns remain unreachable outside `service_role` while PostgREST view queries honor the caller's RLS.
 
-Later migrations repeat this lock-down for every new secret-bearing or server-only table:
+Later migrations repeat full lock-down (no client policies, all revoked) for every server-only table (plus `public.__sayabot_migrations` in `migrate.ts` and `0044_supabase_security_advisor.sql`):
 
 | Tables                                                                                 | Locked in | Notes                                           |
 | :------------------------------------------------------------------------------------- | :-------- | :---------------------------------------------- |
@@ -130,6 +131,7 @@ Later migrations add more RPCs in the same style, each with explicit privilege w
 | `storage_summary(p_org)`                     | `0025_storage_summary.sql`     | `SECURITY DEFINER` with manual membership check; `authenticated` + `service_role`. |
 | `bump_server_turns(p_org, p_month, p_limit)` | `0033_cloud_plans.sql`         | `SECURITY DEFINER`; `service_role` only.                                           |
 | `merge_guest_into_user(p_guest, p_target)`   | `0031_guest_account_merge.sql` | `SECURITY DEFINER`; `service_role` only.                                           |
+| `room_latest_previews(p_room_ids, p_top)`    | `0045_egress_reduction.sql`    | `SECURITY INVOKER`; `authenticated` + `service_role`.                              |
 
 ---
 

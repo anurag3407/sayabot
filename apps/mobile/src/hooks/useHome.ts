@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useCallback, useEffect, useState } from "react"
+import { AppState } from "react-native"
 import { currentWebApiUrl } from "../core/settings"
 import { supabase } from "../core/supabase"
 import { applySettings, useSettings } from "./useSettings"
@@ -121,15 +122,28 @@ function soon() {
 }
 
 function startLive() {
+  let subscribed = false
   const channel = supabase
     .channel(`home:${Math.random().toString(36).slice(2)}`)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, soon)
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, soon)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, (payload) => {
+      // Streaming checkpoints fire frequently; wait for the completed row or next insert.
+      if ((payload.new as { status?: string } | undefined)?.status === "streaming") return
+      soon()
+    })
     .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, soon)
-    .subscribe()
-  const timer = setInterval(() => void refreshHome(), 45_000)
+    .subscribe((status) => {
+      subscribed = status === "SUBSCRIBED"
+    })
+  const timer = setInterval(() => {
+    if (!subscribed && AppState.currentState === "active") void refreshHome()
+  }, 45_000)
+  const sub = AppState.addEventListener("change", (next) => {
+    if (next === "active") void refreshHome()
+  })
   stopLive = () => {
     clearInterval(timer)
+    sub.remove()
     void supabase.removeChannel(channel)
   }
 }

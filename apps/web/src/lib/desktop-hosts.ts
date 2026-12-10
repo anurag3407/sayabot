@@ -12,7 +12,7 @@ export interface HostRow {
   app_version: string | null
   token_hash: string
   permissions: Record<string, string>
-  local_agents: Array<Record<string, unknown>>
+  local_agents?: Array<Record<string, unknown>>
   settings: {
     whoCanControl?: "only_me" | "admins" | "members"
     askOnComputer?: boolean
@@ -34,6 +34,9 @@ function sameHash(a: string, b: string): boolean {
   return diff === 0
 }
 
+const HOST_AUTH_COLUMNS =
+  "id, user_id, org_id, name, platform, app_version, token_hash, permissions, settings, last_seen_at, revoked_at, created_at"
+
 /** The desktop app authenticates every call with its host id + host token. */
 export async function hostFromRequest(request: Request): Promise<HostRow | null> {
   const id = request.headers.get("x-host-id") ?? ""
@@ -41,7 +44,7 @@ export async function hostFromRequest(request: Request): Promise<HostRow | null>
   if (!/^[0-9a-f-]{36}$/i.test(id) || !token) return null
   const { data } = await createAdminClient()
     .from("desktop_hosts")
-    .select("*")
+    .select(HOST_AUTH_COLUMNS)
     .eq("id", id)
     .maybeSingle()
   const host = data as HostRow | null

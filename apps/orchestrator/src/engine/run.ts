@@ -858,7 +858,7 @@ export async function runEngineTurn(args: RunLlmTurnArgs): Promise<TurnResult> {
           lastBroadcast = now
           flush()
         }
-        if (now - lastPersist >= 1_000) {
+        if (now - lastPersist >= 3_000) {
           lastPersist = now
           db.update(messages)
             .set({ content: redactSecrets(runScrubber(fullRaw)).text })

@@ -78,7 +78,7 @@ export interface HeartbeatReply {
 }
 
 const HOST_FILE = "sayabot-host.json"
-const HEARTBEAT_MS = 2_500
+const HEARTBEAT_MS = 10_000
 /** A stalled request must not freeze the heartbeat: that is what skips claiming a queued job. */
 const REQUEST_MS = 12_000
 

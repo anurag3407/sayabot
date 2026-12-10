@@ -58,14 +58,33 @@ export async function bootstrapDatabaseSchema(pool: DbPool): Promise<void> {
     // In Supabase / production PostgreSQL, auth schema is managed by Supabase and cannot be modified by standard users
   }
 
-  // Migration tracking table
+  // Migration tracking table (locked down so PostgREST clients cannot read or tamper with it)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS __sayabot_migrations (
       id serial primary key,
       name text not null unique,
       applied_at timestamp with time zone default now()
     );
+    ALTER TABLE __sayabot_migrations ENABLE ROW LEVEL SECURITY;
   `)
+  try {
+    await pool.query(`
+      DO $$ BEGIN
+        REVOKE ALL ON __sayabot_migrations FROM anon, authenticated, public;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+          GRANT ALL ON __sayabot_migrations TO service_role;
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role')
+           AND to_regclass('__sayabot_migrations_id_seq') IS NOT NULL THEN
+          GRANT ALL ON SEQUENCE __sayabot_migrations_id_seq TO service_role;
+        END IF;
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END $$;
+    `)
+  } catch {
+    // Ignore privilege errors in restricted environments
+  }
 }
 
 /**
@@ -78,8 +97,7 @@ export async function runAllMigrations(
 ): Promise<{ applied: number }> {
   await bootstrapDatabaseSchema(pool)
 
-  const migrationsDir =
-    options?.migrationsDir ?? path.resolve(__dirname, "../migrations")
+  const migrationsDir = options?.migrationsDir ?? path.resolve(__dirname, "../migrations")
   const sqlDir = options?.sqlDir ?? path.resolve(__dirname, "../sql")
 
   let appliedCount = 0
@@ -91,10 +109,7 @@ export async function runAllMigrations(
       .sort()
 
     for (const f of files) {
-      const already = await pool.query(
-        "SELECT 1 FROM __sayabot_migrations WHERE name = $1",
-        [f],
-      )
+      const already = await pool.query("SELECT 1 FROM __sayabot_migrations WHERE name = $1", [f])
       if (already.rows.length > 0) continue
 
       if (!options?.quiet) {

@@ -131,7 +131,7 @@ The bridge turns a password read (or an MCP call against a local-only app) into 
 
 | Table                 | Role                                                                                                                                                                                       |
 | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `desktop_hosts`       | One row per paired computer: `userId`, `orgId`, `tokenHash`, `permissions`, `lastSeenAt`, `revokedAt`. The app heartbeats every 2.5 s.                                                     |
+| `desktop_hosts`       | One row per paired computer: `userId`, `orgId`, `tokenHash`, `permissions`, `lastSeenAt`, `revokedAt`. The app heartbeats every 10 s.                                                      |
 | `desktop_secret_jobs` | Password jobs: `source`, `action`, `query`, `vault`, `status` (`queued`→`done`/`failed`), and `resultEnc` — the result sealed with `MESH_KEK`. The vault token is never stored on the row. |
 | `desktop_mcp_calls`   | Same pattern for local MCP: `serverId`, `appId`, `method`, `params`, plaintext `result` (no secrets involved).                                                                             |
 

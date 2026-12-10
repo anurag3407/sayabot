@@ -57,6 +57,7 @@ export async function GET(request: Request) {
     roomAgentsRes,
     readsRes,
     messagesRes,
+    previewsRes,
     requestsRes,
     approvalsRes,
     runsRes,
@@ -79,12 +80,15 @@ export async function GET(request: Request) {
     roomIds.length
       ? c
           .from("messages")
-          .select("room_id, content, sender_type, sender_id, status, created_at, metadata")
+          .select("room_id, sender_id, created_at")
           .in("room_id", roomIds)
           .is("thread_root_id", null)
           .order("created_at", { ascending: false })
           .limit(600)
       : Promise.resolve({ data: [] }),
+    roomIds.length
+      ? c.rpc("room_latest_previews", { p_room_ids: roomIds, p_top_level_only: true })
+      : Promise.resolve({ data: [], error: null }),
     roomIds.length
       ? c
           .from("tasks")
@@ -151,20 +155,64 @@ export async function GET(request: Request) {
       sender_id: string | null
       status: string
       created_at: string
-      metadata: Record<string, unknown> | null
+      agent_name: string | null
     }
   >()
+  if (!previewsRes.error && Array.isArray(previewsRes.data)) {
+    for (const row of previewsRes.data as {
+      room_id: string
+      content_preview: string
+      sender_type: string
+      sender_id: string | null
+      status: string
+      created_at: string
+      agent_name: string | null
+    }[]) {
+      lastByRoom.set(row.room_id, {
+        content: row.content_preview ?? "",
+        sender_type: row.sender_type,
+        sender_id: row.sender_id,
+        status: row.status,
+        created_at: row.created_at,
+        agent_name: row.agent_name,
+      })
+    }
+  } else if (roomIds.length) {
+    // Fallback before 0045 migration: fetch a small recent window for previews only.
+    const { data: fallbackRows } = await c
+      .from("messages")
+      .select("room_id, content, sender_type, sender_id, status, created_at, metadata")
+      .in("room_id", roomIds)
+      .is("thread_root_id", null)
+      .order("created_at", { ascending: false })
+      .limit(60)
+    for (const m of (fallbackRows ?? []) as {
+      room_id: string
+      content: string
+      sender_type: string
+      sender_id: string | null
+      status: string
+      created_at: string
+      metadata: Record<string, unknown> | null
+    }[]) {
+      if (!lastByRoom.has(m.room_id)) {
+        lastByRoom.set(m.room_id, {
+          content: m.content,
+          sender_type: m.sender_type,
+          sender_id: m.sender_id,
+          status: m.status,
+          created_at: m.created_at,
+          agent_name: typeof m.metadata?.agentName === "string" ? m.metadata.agentName : null,
+        })
+      }
+    }
+  }
   const unread = new Map<string, number>()
   for (const m of (messagesRes.data ?? []) as {
     room_id: string
-    content: string
-    sender_type: string
     sender_id: string | null
-    status: string
     created_at: string
-    metadata: Record<string, unknown> | null
   }[]) {
-    if (!lastByRoom.has(m.room_id)) lastByRoom.set(m.room_id, m)
     const read = reads.get(m.room_id)
     if (m.sender_id !== who.user.id && (!read || m.created_at > read.last_read_at))
       unread.set(m.room_id, (unread.get(m.room_id) ?? 0) + 1)
@@ -212,11 +260,7 @@ export async function GET(request: Request) {
       const workingHere = ids.find((id) => working.get(id) === r.id)
       const senderName =
         last?.sender_type === "agent"
-          ? String(
-              last.metadata?.agentName ??
-                agentById.get(last.sender_id ?? "")?.display_name ??
-                "Agent",
-            )
+          ? String(last.agent_name ?? agentById.get(last.sender_id ?? "")?.display_name ?? "Agent")
           : last?.sender_type === "human"
             ? last.sender_id === who.user.id
               ? "You"

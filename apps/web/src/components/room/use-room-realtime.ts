@@ -621,31 +621,51 @@ export function useRoomRealtime(args: {
   }, [args.roomId, args.user.id, mergeMessage, mergeToolCall, refreshMessage, scheduleRefresh])
 
   useEffect(() => {
-    if (connection === "connected" || connection === "offline") return
-    const timer = setInterval(async () => {
-      const supabase = supabaseRef.current
-      const [messagesResult, toolsResult] = await Promise.all([
-        supabase
-          .from("messages")
-          .select("*")
-          .eq("room_id", roomIdRef.current)
-          .order("created_at", { ascending: false })
-          .limit(MESSAGE_PAGE_SIZE),
-        supabase
-          .from("tool_calls")
-          .select("*")
-          .eq("room_id", roomIdRef.current)
-          .order("created_at", { ascending: false })
-          .limit(60),
-      ])
-      for (const row of (messagesResult.data ?? []) as RawMessageRow[]) {
-        mergeMessage(messageFromRow(row, lookupRef.current), row.status !== "streaming")
+    if (connection !== "error") return
+    let disposed = false
+    let inFlight = false
+
+    const pollOnce = async () => {
+      if (disposed || inFlight || document.visibilityState !== "visible") return
+      inFlight = true
+      try {
+        const supabase = supabaseRef.current
+        const [messagesResult, toolsResult] = await Promise.all([
+          supabase
+            .from("messages")
+            .select("*")
+            .eq("room_id", roomIdRef.current)
+            .order("created_at", { ascending: false })
+            .limit(MESSAGE_PAGE_SIZE),
+          supabase
+            .from("tool_calls")
+            .select("*")
+            .eq("room_id", roomIdRef.current)
+            .order("created_at", { ascending: false })
+            .limit(60),
+        ])
+        if (disposed) return
+        for (const row of (messagesResult.data ?? []) as RawMessageRow[]) {
+          mergeMessage(messageFromRow(row, lookupRef.current), row.status !== "streaming")
+        }
+        for (const row of (toolsResult.data ?? []) as RawToolCallRow[]) {
+          mergeToolCall(toolCallFromRow(row))
+        }
+      } finally {
+        inFlight = false
       }
-      for (const row of (toolsResult.data ?? []) as RawToolCallRow[]) {
-        mergeToolCall(toolCallFromRow(row))
-      }
-    }, 4_000)
-    return () => clearInterval(timer)
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void pollOnce()
+    }
+    const timer = setInterval(() => void pollOnce(), 15_000)
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
   }, [connection, mergeMessage, mergeToolCall])
 
   const trackTyping = useCallback(() => {

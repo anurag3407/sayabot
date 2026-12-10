@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { AppState } from "react-native"
 import { currentWebApiUrl } from "../core/settings"
 import { supabase } from "../core/supabase"
 
@@ -90,6 +91,7 @@ export function useInbox(orgSlug: string) {
 
   useEffect(() => {
     void refresh()
+    let subscribed = false
     const channel = supabase
       .channel(`inbox:live:${Math.random().toString(36).slice(2)}`)
       .on(
@@ -97,10 +99,18 @@ export function useInbox(orgSlug: string) {
         { event: "*", schema: "public", table: "tasks" },
         () => void refresh(),
       )
-      .subscribe()
-    const timer = setInterval(() => void refresh(), 30_000)
+      .subscribe((status) => {
+        subscribed = status === "SUBSCRIBED"
+      })
+    const timer = setInterval(() => {
+      if (!subscribed && AppState.currentState === "active") void refresh()
+    }, 30_000)
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") void refresh()
+    })
     return () => {
       clearInterval(timer)
+      sub.remove()
       void supabase.removeChannel(channel)
     }
   }, [refresh])

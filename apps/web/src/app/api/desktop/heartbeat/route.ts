@@ -66,7 +66,7 @@ export async function POST(request: Request) {
             : {}),
           ...(Array.isArray(a.models) ? { models: reportedModels(a.models) } : {}),
         }))
-    : host.local_agents
+    : undefined
 
   // Sent every ~10 minutes: what Sayabot takes up on that computer.
   let storage: Record<string, unknown> | undefined
@@ -90,20 +90,21 @@ export async function POST(request: Request) {
   }
 
   // Agents run on this Mac by default once an app (Claude Code, Codex…) is signed in here.
-  const settings = withLocalDefault(host.settings ?? {}, localAgents)
+  const settings = localAgents ? withLocalDefault(host.settings ?? {}, localAgents) : null
   const appVersion =
     typeof body.appVersion === "string" && /^[0-9a-zA-Z.-]{1,40}$/.test(body.appVersion.trim())
       ? body.appVersion.trim()
       : undefined
+  const permissionsChanged = JSON.stringify(permissions) !== JSON.stringify(host.permissions ?? {})
 
   const admin = createAdminClient()
   await admin
     .from("desktop_hosts")
     .update({
       last_seen_at: new Date().toISOString(),
-      permissions,
-      local_agents: localAgents,
-      ...(appVersion ? { app_version: appVersion } : {}),
+      ...(permissionsChanged ? { permissions } : {}),
+      ...(localAgents ? { local_agents: localAgents } : {}),
+      ...(appVersion && appVersion !== host.app_version ? { app_version: appVersion } : {}),
       ...(storage ? { storage } : {}),
       ...(settings ? { settings } : {}),
     })

@@ -28,7 +28,7 @@ The endpoint the offline outbox flushes against (see the rooms/messages actions 
 
 ## 📎 Attachments — `GET /api/files/[...path]`
 
-Serves chat attachments stored by `POST /api/mobile/upload`. **Auth:** `userFromRequest` (bearer or session). Only `rooms/<roomId>/…` paths are served (UUID room, no `..` or embedded slashes — `404 { error: "not found" }` otherwise, `files/[...path]/route.ts:12`), and only to people who can read that room through RLS (`404` again when not). On success it mints a **60-second signed URL** for the private `attachments` bucket and `302`-redirects to it with `cache-control: private, max-age=30` (`files/[...path]/route.ts:19`).
+Serves chat attachments stored by `POST /api/mobile/upload`. **Auth:** `userFromRequest` (bearer or session). Only `rooms/<roomId>/…` paths are served (UUID room, no `..` or embedded slashes — `404 { error: "not found" }` otherwise, `files/[...path]/route.ts:12`), and only to people who can read that room through RLS (`404` again when not). On success it mints a **one-hour signed URL** for the private `attachments` bucket and `302`-redirects to it with `cache-control: private, max-age=1800` (`files/[...path]/route.ts:19`).
 
 ---
 

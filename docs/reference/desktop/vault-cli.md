@@ -35,7 +35,7 @@ The result goes back over the host's authenticated transport and the server hand
 
 ### Claim cadence
 
-`maybeRun` is driven from `main.ts`'s `onHeartbeat` hook (`src/main.ts:200`) — `void vaults?.maybeRun(reply.secretJobs ?? 0)`. Since heartbeats arrive every 2.5 s, queued jobs drain quickly, but never concurrently: while one lookup runs (up to its 20-second timeout), subsequent heartbeats find `busy` and return immediately, and the job count in the next reply governs whether another claim is attempted. `runner.stop()` does not stop the vault — a password lookup is short-lived and read-only — but `host.stop()`/`forget()` naturally cut off new claims by invalidating the transport (`post` returns `null` without credentials).
+`maybeRun` is driven from `main.ts`'s `onHeartbeat` hook (`src/main.ts:200`) — `void vaults?.maybeRun(reply.secretJobs ?? 0)`. Since heartbeats arrive every 10 s, queued jobs drain quickly, but never concurrently: while one lookup runs (up to its 20-second timeout), subsequent heartbeats find `busy` and return immediately, and the job count in the next reply governs whether another claim is attempted. `runner.stop()` does not stop the vault — a password lookup is short-lived and read-only — but `host.stop()`/`forget()` naturally cut off new claims by invalidating the transport (`post` returns `null` without credentials).
 
 ### Error message catalogue
 

@@ -28,7 +28,7 @@ Defined at `packages/db/src/schema/agents.ts:17`. Org-scoped LLM API keys that a
 
 Indexes: `provider_keys_org_idx` on `(org_id)` (`agents.ts:34`).
 
-**RLS**: RLS is enabled but **no client policies exist** — the comment in `packages/db/sql/0002_rls.sql:215-216` says it outright: "provider_keys, agent_api_keys and org_tool_configs intentionally have no policies: ciphertext is only reachable through the service role." Clients read the sanitized `provider_keys_public` view instead (`0002_rls.sql:220-226`), which exposes `id`, `org_id`, `owner_user_id`, `provider`, `base_url`, `label`, `last4`, `created_at` — no ciphertext columns — filtered by `is_org_member(org_id)`.
+**RLS**: RLS is enabled and `ciphertext`/`iv`/`tag` are never granted to `anon`/`authenticated`. `0044_supabase_security_advisor.sql` grants column-level `SELECT` on the non-secret columns (`id`, `org_id`, `owner_user_id`, `provider`, `base_url`, `label`, `last4`, `created_at`) to `authenticated` with an `is_org_member(org_id)` `SELECT` policy so the `security_invoker = true` view `provider_keys_public` (`0002_rls.sql:217-220`) works without exposing ciphertext.
 
 **Used by**: the orchestrator LLM runner, which decrypts the referenced key at turn time (`apps/orchestrator/src/runner/llm.ts`) and resolves per-room model overrides (`apps/orchestrator/src/runner/room-model.ts`).
 
@@ -135,7 +135,7 @@ Defined at `packages/db/src/schema/agents.ts:92`. Workspace-level configuration 
 
 Indexes: unique `org_tool_configs_org_tool_idx` on `(org_id, tool)` (`agents.ts:106`).
 
-**RLS**: enabled, no client policies (secret-bearing) — service-role only (`0002_rls.sql:215-216`). Admins read the sanitized `org_tool_configs_public` view (`id`, `org_id`, `tool`, `enabled`, `updated_at`, no config) gated by `is_org_admin(org_id)` (`0002_rls.sql:229-233`).
+**RLS**: enabled; `config_enc` is revoked from `anon`/`authenticated`/`public` (`service_role` only). `0044_supabase_security_advisor.sql` grants column-level `SELECT` on (`id`, `org_id`, `tool`, `enabled`, `updated_at`) to `authenticated` with an `is_org_admin(org_id)` `SELECT` policy for the `security_invoker = true` view `org_tool_configs_public` (`0002_rls.sql:222-225`).
 
 **Used by**: the orchestrator secrets/tools layer, which opens the sealed config before a tool executes (`apps/orchestrator/src/tools/secrets.ts`).
 
